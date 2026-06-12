@@ -26,6 +26,8 @@ export interface User {
   email: string;
 }
 
+export type LoginCredentials = Pick<User, 'name' | 'email'>;
+
 export interface UserStats {
   points: number;
   exactScores: number;

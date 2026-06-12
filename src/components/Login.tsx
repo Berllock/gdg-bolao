@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { User } from '../types';
+import { LoginCredentials } from '../types';
 
 interface LoginProps {
-  onLogin: (user: User) => void;
+  onLogin: (credentials: LoginCredentials) => void | Promise<void>;
+  error?: string;
+  isLoading?: boolean;
 }
 
-export function Login({ onLogin }: LoginProps) {
+export function Login({ onLogin, error, isLoading = false }: LoginProps) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
 
@@ -13,7 +15,6 @@ export function Login({ onLogin }: LoginProps) {
     e.preventDefault();
     if (name.trim() && email.trim()) {
       onLogin({
-        id: email.trim().toLowerCase(), // Utiliza o e-mail como identificador único na ausência de Auth complexa
         name: name.trim(),
         email: email.trim().toLowerCase(),
       });
@@ -39,6 +40,7 @@ export function Login({ onLogin }: LoginProps) {
             required
             minLength={2}
             value={name}
+            disabled={isLoading}
             onChange={(e) => setName(e.target.value)}
             className="w-full border border-slate-200 rounded-2xl px-4 py-3 text-slate-900 bg-white outline-none transition duration-200 focus:border-[#009B3A] focus:ring-4 focus:ring-[#009B3A]/15"
           />
@@ -51,16 +53,24 @@ export function Login({ onLogin }: LoginProps) {
             placeholder="voce@email.com"
             required
             value={email}
+            disabled={isLoading}
             onChange={(e) => setEmail(e.target.value)}
             className="w-full border border-slate-200 rounded-2xl px-4 py-3 text-slate-900 bg-white outline-none transition duration-200 focus:border-[#009B3A] focus:ring-4 focus:ring-[#009B3A]/15"
           />
         </label>
 
+        {error && (
+          <p className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-700">
+            {error}
+          </p>
+        )}
+
         <button
           type="submit"
+          disabled={isLoading}
           className="border-0 rounded-full px-6 py-3 font-black transition-transform duration-200 hover:-translate-y-0.5 text-[#002776] bg-[#FEDF00] shadow-sm"
         >
-          Bora pro bolão, uai!
+          {isLoading ? 'Entrando...' : 'Bora pro bolão, uai!'}
         </button>
       </form>
     </section>

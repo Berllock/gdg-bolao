@@ -37,15 +37,17 @@ This project keeps `localStorage` as a fallback, but it can sync profiles, predi
 Run this SQL in Supabase SQL Editor:
 
 ```sql
+create extension if not exists pgcrypto;
+
 create table if not exists public.profiles (
-  id text primary key,
+  id uuid primary key default gen_random_uuid(),
   name text not null,
   email text not null unique,
   created_at timestamptz not null default now()
 );
 
 create table if not exists public.predictions (
-  user_id text not null references public.profiles(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
   match_id text not null,
   home_score integer,
   away_score integer,
@@ -55,7 +57,7 @@ create table if not exists public.predictions (
 );
 
 create table if not exists public.semifinal_picks (
-  user_id text not null references public.profiles(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
   team_id text not null,
   created_at timestamptz not null default now(),
   primary key (user_id, team_id)
@@ -104,7 +106,19 @@ on public.semifinal_picks for delete
 using (true);
 ```
 
-For a community MVP, these public policies are simple and make the current email-only login work. For a real competition with prizes, replace this with Supabase Auth and policies like `auth.uid() = user_id`.
+For a community MVP, these public policies are simple and make the current form-based entry work. For a real competition with prizes, replace this with Supabase Auth and policies like `auth.uid() = user_id`.
+
+If you created the old development schema where `profiles.id` and `user_id` were `text`, the app will still send UUID strings correctly. If you want the database to enforce the UUID type in a fresh/dev database, drop the three tables and run the SQL above again:
+
+```sql
+drop table if exists public.semifinal_picks;
+drop table if exists public.predictions;
+drop table if exists public.profiles;
+```
+
+Only do this in development or after exporting data you care about.
+
+Keep the unique e-mail constraint if one participant should only register once. The app creates a fresh UUID for every new profile and lets the database reject duplicated e-mails.
 
 ### 3. Enable Realtime
 
@@ -119,6 +133,8 @@ The app subscribes to these tables and refreshes the ranking when someone change
 ## How the integration works
 
 - `src/lib/supabase.ts` creates the Supabase client from `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
-- `src/lib/bolaoRepository.ts` is the database layer. It loads all profiles, predictions and semifinal picks, then converts SQL rows into the app types.
-- `src/App.tsx` keeps optimistic local state. When Supabase is configured, it saves remote data too and refreshes when Realtime events arrive.
+- `src/lib/bolaoRepository.ts` is the database layer. It loads all profiles, predictions and semifinal picks, then converts SQL rows into the app types. It also creates new profiles with random UUID ids.
+- `src/App.tsx` keeps optimistic local state. When Supabase is configured, it saves remote data too and refreshes when Realtime events arrive. Predictions and semifinal picks are keyed by the profile UUID.
 - If Supabase is not configured, the app still works with `localStorage`.
+
+The UUID profile id prevents e-mail from being used as the primary key/FK, which is better for data modeling and avoids leaking e-mails through relationship identifiers. It is not authentication by itself. Use Supabase Auth before running a competition where identity integrity matters.

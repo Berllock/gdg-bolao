@@ -1,4 +1,4 @@
-import { Prediction, User } from '../types';
+import { LoginCredentials, Prediction, User } from '../types';
 import { supabase } from './supabase';
 
 type PredictionRow = {
@@ -27,6 +27,21 @@ export type RemoteBolaoData = {
 };
 
 export const isSupabaseConfigured = Boolean(supabase);
+
+export class DuplicateEmailError extends Error {
+  constructor() {
+    super('Este e-mail já está cadastrado no bolão.');
+    this.name = 'DuplicateEmailError';
+  }
+}
+
+const createProfileId = () => {
+  if ('randomUUID' in crypto) {
+    return crypto.randomUUID();
+  }
+
+  return `local-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+};
 
 const rowsToPredictions = (rows: PredictionRow[]) => {
   return rows.reduce<Record<string, Record<string, Prediction>>>((acc, row) => {
@@ -80,13 +95,34 @@ export async function loadBolaoData(): Promise<RemoteBolaoData | null> {
 export async function saveProfile(user: User) {
   if (!supabase) return;
 
-  const { error } = await supabase.from('profiles').upsert({
-    id: user.id,
-    name: user.name,
-    email: user.email,
-  });
+  const { error } = await supabase
+    .from('profiles')
+    .insert({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+    });
 
-  if (error) throw error;
+  if (error) {
+    if (error.code === '23505' || error.message.includes('profiles_email_key')) {
+      throw new DuplicateEmailError();
+    }
+
+    throw error;
+  }
+}
+
+export async function createProfile(credentials: LoginCredentials): Promise<User> {
+  const normalizedEmail = credentials.email.trim().toLowerCase();
+  const normalizedName = credentials.name.trim();
+  const user = {
+    id: createProfileId(),
+    name: normalizedName,
+    email: normalizedEmail,
+  };
+
+  await saveProfile(user);
+  return user;
 }
 
 export async function savePrediction(userId: string, matchId: string, prediction: Prediction) {

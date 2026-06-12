@@ -3,20 +3,21 @@ import { Sidebar } from './components/Sidebar';
 import { Login } from './components/Login';
 import { Dashboard } from './components/Dashboard';
 import { MATCHES, INITIAL_MONEY, calculateMatchScore, loadJSON, saveJSON, ACTUAL_SEMIFINALISTS } from './data';
-import { User, Prediction, LeaderboardEntry, UserStats, Match } from './types';
+import { User, Prediction, LeaderboardEntry, UserStats, Match, LoginCredentials } from './types';
 import {
+  createProfile,
+  DuplicateEmailError,
   isSupabaseConfigured,
   loadBolaoData,
   savePrediction,
-  saveProfile,
   saveSemifinals,
   subscribeToBolaoChanges,
 } from './lib/bolaoRepository';
 
 const seedUsers: User[] = [
-  { id: 'luiza@dev', name: 'Luiza Dev', email: 'luiza@dev' },
-  { id: 'rafa@cloud', name: 'Rafa Cloud', email: 'rafa@cloud' },
-  { id: 'bruno@android', name: 'Bruno Android', email: 'bruno@android' },
+  { id: '9dd2be0b-7dd7-4d40-83db-d02d0503a0a1', name: 'Luiza Dev', email: 'luiza@dev' },
+  { id: 'ad6bfb32-7064-4eea-bad6-6cf3f932deab', name: 'Rafa Cloud', email: 'rafa@cloud' },
+  { id: 'a2d74b1d-589d-4de3-a4d5-38ed9ce15a3d', name: 'Bruno Android', email: 'bruno@android' },
 ];
 
 export default function App() {
@@ -25,6 +26,8 @@ export default function App() {
   const [semifinals, setSemifinals] = useState<Record<string, string[]>>({});
   const [participants, setParticipants] = useState<User[]>(seedUsers);
   const [liveMatches, setLiveMatches] = useState<Match[]>(MATCHES);
+  const [loginError, setLoginError] = useState('');
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
 
   // Busca dados dinâmicos da API Full-Stack via Football-Data.org
   useEffect(() => {
@@ -72,8 +75,12 @@ export default function App() {
   // Carrega o estado inicial salvo localmente e, se configurado, sincroniza com o Supabase.
   useEffect(() => {
     const savedUser = loadJSON<User | null>('gdg-bh:user', null);
-    if (savedUser) setUser(savedUser);
-    
+    if (savedUser && !savedUser.id.includes('@')) {
+      setUser(savedUser);
+    } else if (savedUser) {
+      localStorage.removeItem('gdg-bh:user');
+    }
+
     const savedPredictions = loadJSON<Record<string, Record<string, Prediction>>>('gdg-bh:predictions', {});
     setPredictions(savedPredictions);
 
@@ -192,17 +199,30 @@ export default function App() {
     });
   };
 
-  const handleLogin = (newUser: User) => {
-    setUser(newUser);
-    saveJSON('gdg-bh:user', newUser);
-    setParticipants(prev => {
-      const exists = prev.some(participant => participant.id === newUser.id);
-      return exists ? prev.map(participant => participant.id === newUser.id ? newUser : participant) : [...prev, newUser];
-    });
+  const handleLogin = async (credentials: LoginCredentials) => {
+    setLoginError('');
+    setIsLoggingIn(true);
 
-    saveProfile(newUser)
-      .then(refreshRemoteData)
-      .catch((error) => console.error('Erro ao sincronizar perfil com Supabase:', error));
+    try {
+      const newUser = await createProfile(credentials);
+      setUser(newUser);
+      saveJSON('gdg-bh:user', newUser);
+      setParticipants(prev => {
+        const exists = prev.some(participant => participant.id === newUser.id);
+        return exists ? prev.map(participant => participant.id === newUser.id ? newUser : participant) : [...prev, newUser];
+      });
+
+      refreshRemoteData();
+    } catch (error) {
+      console.error('Erro ao resolver perfil do usuário:', error);
+      setLoginError(
+        error instanceof DuplicateEmailError
+          ? error.message
+          : 'Nao foi possivel entrar no bolao agora. Tente novamente.'
+      );
+    } finally {
+      setIsLoggingIn(false);
+    }
   };
 
   const handleLogout = () => {
@@ -220,7 +240,7 @@ export default function App() {
         
         <main className="border border-white/70 bg-white/90 shadow-[0_8px_30px_rgba(0,39,118,0.06)] backdrop-blur-xl rounded-3xl p-6 md:p-8">
           {!user ? (
-            <Login onLogin={handleLogin} />
+            <Login onLogin={handleLogin} error={loginError} isLoading={isLoggingIn} />
           ) : (
             <Dashboard 
               user={user}
